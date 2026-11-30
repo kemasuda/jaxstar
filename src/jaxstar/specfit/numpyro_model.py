@@ -167,7 +167,7 @@ def _resolve_empirical_vmacro(option, sigma):
 
 
 def single_star_params(atmosphere, *, vsini, vmacro, q1, q2, rv, resolving_power=None,
-                       dilution=None):
+                       dilution=None, depth_scale=None):
     """Build one-component physical params, retaining frozen q1/q2 convention.
 
     This pure JAX helper is also useful in custom NumPyro models and outside
@@ -175,6 +175,7 @@ def single_star_params(atmosphere, *, vsini, vmacro, q1, q2, rv, resolving_power
     Atmosphere coordinates are scalar; other values may be scalar or per region.
     Omit resolving_power when the SpecModel has a fixed_ip calibration.
     Optional dilution is the featureless fraction of total continuum light.
+    Optional depth_scale is a scalar or per-region depth multiplier.
     """
     u1, u2 = _limb_darkening_from_q(q1, q2)
     params = {"components": ({"atmosphere": dict(atmosphere),
@@ -183,6 +184,8 @@ def single_star_params(atmosphere, *, vsini, vmacro, q1, q2, rv, resolving_power
                                 {} if resolving_power is None else {"resolving_power": resolving_power})}
     if dilution is not None:
         params["dilution"] = dilution
+    if depth_scale is not None:
+        params["depth_scale"] = depth_scale
     return params
 
 
@@ -249,7 +252,7 @@ def _validate_single_config(observation, specmodel, atmosphere, broadening, *,
             raise ValueError("logg must be scalar")
 
     names = ("vsini", "vmacro", "q1", "q2")
-    reserved = (*names, "rv", "resolving_power", "dilution", "sigma_constant", "sigma_continuum",
+    reserved = (*names, "rv", "resolving_power", "dilution", "depth_scale", "sigma_constant", "sigma_continuum",
                 "jitter", "u1", "u2", "spectrum", "model_flux",
                 "mismatch_fraction", "mismatch_scale", "continuum_coefficients")
     if set(axes).intersection(reserved):
@@ -298,7 +301,7 @@ def _validate_likelihood(likelihood, gp_enabled, mismatch_fraction, mismatch_sca
         raise ValueError("mismatch parameters require likelihood='gaussian_mixture'")
 
 
-def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
+def model_single(observation, specmodel, *, resolving_power=None, dilution=None, depth_scale=None,
                  atmosphere_bounds=None, rv_bounds=None, vsini_max=None,
                  vmacro_bounds=(0., 10.), fixed=None,
                  sigma_constant=0.1, sigma_continuum=0.05,
@@ -322,10 +325,13 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
     numeric values or NumPyro distributions. With SpecModel(fixed_ip=...), omit
     resolving_power; no instrumental parameter sites are created.
 
-    Optional dilution is a fixed value or a prior supported on 0 <= d < 1,
+    Optional dilution is a fixed value or prior, conventionally on 0 <= d <= 1,
     shared across regions or per region. It changes the physical spectrum to
     d + (1 - d) * stellar_flux before the continuum and likelihood. None
     preserves the undiluted path without adding a parameter site.
+    Optional depth_scale is a fixed value or prior, scalar/shared or
+    per region, applying 1 + a*(F-1) before the continuum. None means a=1 and
+    creates no site. Use this for line-depth corrections, keeping dilution fixed.
 
     The explicit ``atmosphere``, ``broadening``, ``rv``, ``jitter`` and GP
     arguments remain available for low-level distribution overrides. Explicit
@@ -510,8 +516,9 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
 
     if dilution is not None:
         dilution = _draw("dilution", dilution, regions=n_regions)
-        _require(jnp.all(jnp.isfinite(dilution) & (dilution >= 0) & (dilution < 1)),
-                 "dilution must be finite with 0 <= dilution < 1")
+
+    if depth_scale is not None:
+        depth_scale = _draw("depth_scale", depth_scale, regions=n_regions)
 
     # Continuum prior scales and additive noise.
     sigma_constant = _draw("sigma_constant", sigma_constant, regions=n_regions)
@@ -540,13 +547,23 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
     # Convert limb darkening and evaluate the physical spectrum.
     params = single_star_params(
         coordinates, vsini=vsini, vmacro=vmacro, q1=q1, q2=q2,
-        rv=rv, resolving_power=resolving_power, dilution=dilution)
+        rv=rv, resolving_power=resolving_power, dilution=dilution, depth_scale=depth_scale)
     for name in ("u1", "u2"):
         numpyro.deterministic(
             name, params["components"][0]["broadening"][name])
     if prior_only:
         return params
-    flux = specmodel(params, observation.wavelength)
+    # Physical ranges belong to the supplied priors, not runtime exceptions.
+    # Nonfinite trial scales have zero likelihood. Evaluate a finite placeholder
+    # only for those rejected trials so downstream linear algebra remains safe.
+    flux_params = dict(params)
+    finite_scales = jnp.asarray(True)
+    for name in ("depth_scale", "dilution"):
+        if name in params:
+            finite = jnp.isfinite(params[name])
+            finite_scales = finite_scales & jnp.all(finite)
+            flux_params[name] = jnp.where(finite, params[name], 0.)
+    flux = specmodel(flux_params, observation.wavelength)
     if save_model_flux:
         numpyro.deterministic("model_flux", flux)
 
@@ -574,7 +591,7 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
             gp_data, flux, degree=degree, basis=basis,
             sigma_constant=sigma_constant, sigma_continuum=sigma_continuum, jitter=jitter,
             gp_amplitude=gp_amplitude, gp_scale=gp_scale, gp_solver=gp_solver)
-    numpyro.factor("spectrum", log_likelihood)
+    numpyro.factor("spectrum", jnp.where(finite_scales, log_likelihood, -jnp.inf))
     return params
 
 
@@ -596,7 +613,8 @@ def _bound_pair(value, name, *, shape=(), positive=False, singleton=False):
     return (float(low), float(high)) if not shape else (low, high)
 
 
-def make_model_single(sf, *, resolving_power=None, dilution=None, atmosphere_bounds=None, rv_bounds=None,
+def make_model_single(sf, *, resolving_power=None, dilution=None, depth_scale=None,
+                      atmosphere_bounds=None, rv_bounds=None,
                       vsini_max=None, vmacro_bounds=(1., 15.), fixed=None,
                       degree=4, basis=None, use_gp=True, gp_solver="auto",
                       likelihood="gaussian", mismatch_fraction=None, mismatch_scale=None, mask_guard=None,
@@ -621,9 +639,16 @@ def make_model_single(sf, *, resolving_power=None, dilution=None, atmosphere_bou
     distribution. Infinity disables the Gaussian instrumental profile. With a
     fixed_ip SpecModel, omit resolving_power; its fixed mixture is used instead.
 
-    dilution accepts a fixed fraction or a NumPyro prior on 0 <= d < 1,
+    dilution accepts a fixed fraction or a NumPyro prior, usually on 0 <= d <= 1,
     scalar (shared) or per region. For example, dilution=dist.Uniform(0., 1.)
     fits one featureless continuum fraction. None adds no dilution site.
+    depth_scale accepts fixed values or priors with the same shapes.
+    Their physical ranges are set by the priors; model evaluation does not
+    enforce them. Nonfinite trial scales receive zero likelihood.
+    For independent line depths, use dist.LogNormal(0., sigma).expand([n_regions]).
+    None preserves a=1 with no site; a>1 deepens absorption. Atmosphere parameters
+    remain free unless explicitly fixed. Free dilution and depth_scale are
+    degenerate; keep dilution fixed when fitting depths.
 
     ``likelihood="gaussian_mixture"`` requires ``use_gp=False`` and explicit
     ``mismatch_fraction``/``mismatch_scale`` numbers or scalar distributions.
@@ -815,7 +840,7 @@ def make_model_single(sf, *, resolving_power=None, dilution=None, atmosphere_bou
     settings = dict(
         atmosphere_bounds=bounds, rv_bounds=rv_bounds, vsini_max=vsini_max,
         vmacro_bounds=vmacro_bounds, fixed=fixed,
-        resolving_power=resolving_power, dilution=dilution, degree=degree, basis=basis,
+        resolving_power=resolving_power, dilution=dilution, depth_scale=depth_scale, degree=degree, basis=basis,
         use_gp=use_gp, gp_solver=gp_solver, sigma_constant=sigma_constant,
         likelihood=likelihood, mismatch_fraction=mismatch_fraction, mismatch_scale=mismatch_scale,
         mask_guard=mask_guard,
