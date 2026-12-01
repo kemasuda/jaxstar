@@ -4,6 +4,7 @@ from .libraries import (
     select_grid_paths,
     load_bosz,
     load_coelho,
+    load_korg,
     load_tlusty,
     prepare_bosz,
     prepare_coelho,
@@ -13,6 +14,7 @@ from .libraries import (
 )
 from .storage import load_spectral_grid, save_spectral_grid
 from .ip_calibration import IPCalibration, read_ip_calibration
+from .calibration import CalibrationResult, calibrate_parameters
 from .results import FitResult, load_fit_result, save_fit_result
 from .plotting import plot_mcmc_diagnostics
 from .sampling import is_log_uniform, resample_spectral_grid
@@ -57,11 +59,12 @@ from .likelihood import (
 
 __all__ = [
     "select_grid_paths",
-    "load_coelho", "load_bosz", "load_tlusty",
+    "load_coelho", "load_korg", "load_bosz", "load_tlusty",
     "prepare_coelho", "prepare_bosz", "prepare_tlusty", "prepare_korg",
     "check_spectral_inputs",
     "load_spectral_grid", "save_spectral_grid",
     "IPCalibration", "read_ip_calibration",
+    "CalibrationResult", "calibrate_parameters",
     "FitResult", "load_fit_result", "save_fit_result",
     "plot_mcmc_diagnostics",
     "is_log_uniform", "resample_spectral_grid",

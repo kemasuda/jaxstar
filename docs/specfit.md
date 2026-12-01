@@ -1773,6 +1773,106 @@ as the result metadata. For external ArviZ data without those names, the
 default is all posterior variables; specify `trace_vars` and `corner_vars` to
 exclude fixed/derived outputs. Existing coordinate labels are used unchanged.
 
+### Pipeline atmospheric calibration
+
+`SpecFit.calibrate` applies the packaged GAOES-RV raw-to-reference calibration
+after fitting. It selects Coelho or Korg from
+`sf.specmodel.spectra.library`; no grid argument, JSON path or model replay is
+required. Both resources are included in the installed package and read once.
+
+```python
+# Deterministic mean calibration of a MAP or other physical point.
+cal = sf.calibrate(point=p_fit)
+cal.point                  # dict: teff, logg, feh, alpha
+cal.external_covariance    # 4 x 4, conditional on this raw point
+cal.parameter_order        # ('teff', 'logg', 'feh', 'alpha')
+cal.version                # fixed calibration release identifier
+cal.provenance             # source revision, hashes, training information
+
+# Transform every posterior draw and add correlated external scatter.
+cal = sf.calibrate(samples=mcmc.get_samples())  # reproducible seed 0
+cal.samples
+
+# Explicit JAX keys and integer seeds are supported.
+cal = sf.calibrate(samples=mcmc.get_samples(), rng_key=42)
+mean_only = sf.calibrate(samples=mcmc.get_samples(), include_scatter=False)
+```
+
+Supply exactly one of `point` and `samples`. Inputs are physical `teff` in K
+and `logg`, `feh`, `alpha` in dex; all four must be supplied. Points use scalars;
+samples use identical `(draw,)` or `(chain, draw)` shapes, which are preserved.
+Fixed values absent from an inference dictionary must be provided explicitly,
+with matching shapes for samples. Extra nuisance/derived sites are ignored;
+returned dictionaries contain only the four calibrated atmospheric parameters.
+The input mappings, spectral fit and original posterior are unchanged. Use the
+raw parameters for spectrum prediction.
+
+The adopted release is
+`gaoesrv-full-spectrum-vsini-included-svi-map-2026-11-27`, from
+`gaoesrv-bench/pipeline_calibration/reference_calibration_with_alpha_kepler_vsini_included/final_svi_map/`.
+It uses the full-spectrum cubic-interpolation, radial-tangential-broadening
+fits, with the six previously vsini-rejected Hall stars restored. Training is
+64 Coelho / 63 Korg stars (Hall 29, Sun 1, FGK 34 / 33); the independent SPOCS
+validation contains 81 stars after excluding KIC9965715. The regression was
+trained on final SVI MAP inputs. The same fixed surface is applied draw by draw
+when samples are supplied; no new calibration is fitted to those samples.
+These are GAOES-RV pipeline-specific relations, not universal grid corrections.
+
+The mean mapping is
+
+```text
+theta_cal = theta_raw + c + B @ theta_raw
+```
+
+`c`, `B` and the full four-dimensional external covariance `Sigma_ext` are
+fixed at their calibration posterior means. Teff, logg and feh have linear
+dependence on the three raw atmospheric predictors. Alpha has a constant
+offset only. Samples additionally receive independent multivariate
+`Normal(0, Sigma_ext)` draws, one per raw draw, unless `include_scatter=False`.
+Points always receive the mean mapping without a random shift.
+
+`external_covariance` is the residual covariance conditional on raw parameters,
+not the total uncertainty of a raw point or the uncertainty of the calibration
+coefficients. With scatter enabled, the covariance of calibrated samples is
+approximately `(I+B) @ Cov(raw) @ (I+B).T + Sigma_ext`. Compute the total
+covariance from those samples; do not add `Sigma_ext` again. No fresh reference
+measurement noise or calibration-coefficient uncertainty is added.
+
+The default seed 0 makes repeated calls with identical inputs reproducible.
+For independent stars, supply distinct integer seeds or split JAX keys. Returned
+values are NumPy arrays/scalars; this is host-side postprocessing, outside JIT.
+Raw training extrema are recorded in the provenance as descriptive ranges;
+they are not a validated rectangular extrapolation domain, and outputs are not
+clipped.
+
+Common-format NPZ metadata already records the physical library. When loading
+legacy Coelho-format **Korg** files, declare that identity during setup:
+
+```python
+sf = SpecFit.from_grid(korg_grid_dir, observation,
+                       library="korg", velocity_step=1.)
+# Alternatively: load_korg(paths), then construct/resample/save as usual.
+```
+
+`load_coelho` labels its result as Coelho, so it must not be used to identify a
+Korg grid for calibration. Library identity is never guessed from a filename;
+Korg metadata survives resampling and common-format save/reload. Other
+libraries raise an error in `calibrate`.
+
+Saved parameter dictionaries can also be calibrated without an observation or
+spectral grid:
+
+```python
+from jaxstar.specfit import calibrate_parameters
+cal = calibrate_parameters(grid="korg", samples=raw_samples)  # seed 0
+```
+
+The packaged JSON files retain the original coefficients and covariance,
+source commit and hashes. Regression checks use independently exported
+predictions from the executed benchmark analysis, including the Sun, a giant,
+a hot star and a metal-poor star.
+
+
 ### Save and reload fit results
 
 Save a point estimate, an MCMC posterior, or both with the observation and final

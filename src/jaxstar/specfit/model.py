@@ -291,7 +291,8 @@ class SpecModel:
         Omitted ``regions`` retains the selected saved labels.
 
         For a directory, ``select_grid_paths`` selects legacy files matching
-        ``pattern``. ``library`` chooses 'coelho' (default), 'bosz' or 'tlusty'.
+        ``pattern``. ``library`` chooses 'coelho' (default), 'korg', 'bosz' or
+        'tlusty'. Legacy Korg uses the Coelho file schema with a Korg label.
         Specify exactly one of ``pixels`` or ``velocity_step``. Medium and flux
         kind are declarations passed to the legacy loader. Its shared-axis,
         dtype and pixel-count requirements still apply.
@@ -307,7 +308,7 @@ class SpecModel:
         ``teff_interp`` selects shape-preserving 'cubic' (default) or 'linear'
         temperature interpolation; all other atmosphere axes remain linear.
         """
-        from .libraries import select_grid_paths, load_coelho, load_bosz, load_tlusty
+        from .libraries import select_grid_paths, load_coelho, load_korg, load_bosz, load_tlusty
         from .observation import _identifiers
         from .sampling import _sampling_mode, resample_spectral_grid
         from .storage import load_spectral_grid
@@ -336,10 +337,11 @@ class SpecModel:
             if crop or source_regions is not None:
                 raise ValueError("crop/source_regions requires a common saved grid NPZ; "
                                  "load and save legacy grids with save_spectral_grid first")
-            loaders = {"coelho": load_coelho, "bosz": load_bosz, "tlusty": load_tlusty}
+            loaders = {"coelho": load_coelho, "korg": load_korg,
+                       "bosz": load_bosz, "tlusty": load_tlusty}
             library = "coelho" if library is None else library
             if library not in loaders:
-                raise ValueError("library must be 'coelho', 'bosz' or 'tlusty'")
+                raise ValueError("library must be 'coelho', 'korg', 'bosz' or 'tlusty'")
             _sampling_mode("log", pixels, velocity_step)
             paths = select_grid_paths(path, wavelength, wav_margin=wav_margin,
                                       pattern=pattern, regions=regions)

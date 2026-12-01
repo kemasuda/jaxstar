@@ -8,6 +8,7 @@ persist their results once with storage.save_spectral_grid for future sessions.
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 import re
@@ -84,6 +85,20 @@ def load_coelho(paths, *, pixel_slices=None, regions=None,
     """
     return _load_legacy("coelho", paths, pixel_slices, regions,
                           wavelength_medium, flux_kind)
+
+
+def load_korg(paths, *, pixel_slices=None, regions=None,
+              wavelength_medium="unknown", flux_kind="as_stored"):
+    """Load legacy Coelho-format Korg NPZs while retaining Korg identity.
+
+    The caller declares the physical library; no filename inference is used.
+    Axis/file layout and options match load_coelho. The result's library label
+    is 'korg', including after resampling and common-format save/reload, so
+    SpecFit.calibrate selects the Korg atmospheric calibration automatically.
+    """
+    spectra = _load_legacy("coelho", paths, pixel_slices, regions,
+                           wavelength_medium, flux_kind)
+    return replace(spectra, library="korg")
 
 
 def load_bosz(paths, *, pixel_slices=None, regions=None,
