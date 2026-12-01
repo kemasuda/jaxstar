@@ -249,25 +249,28 @@ def test_empirical_vmacro_prior_is_one_shared_stellar_latent(stellar_case, sigma
     np.testing.assert_array_equal(trace["model_flux"]["value"], model(params, obs.wavelength))
 
 
-@pytest.mark.parametrize("sigma", [0., -1., np.nan, np.inf, [1., 1.]])
-@pytest.mark.parametrize("option", [True, "doyle2014", "lubin2026"])
+@pytest.mark.parametrize("sigma", [-1., np.nan, np.inf, [1., 1.], True])
+@pytest.mark.parametrize("option", [True, "doyle2014", "lubin2026",
+                                      "gaoesrv_coelho_quadratic", "gaoesrv_korg_quadratic"])
 def test_empirical_vmacro_rejects_invalid_or_per_region_sigma(stellar_case, sigma, option):
     obs, model, config, coordinates = stellar_case
     broadening = {k: v for k, v in config["broadening"].items() if k != "vmacro"}
     config = dict(config, use_empirical_vmic=False, use_empirical_vmacro=option,
                   broadening=broadening, vmacro_empirical_sigma=sigma)
-    with pytest.raises(ValueError, match="vmacro_empirical_sigma must be a finite positive scalar"):
+    with pytest.raises(ValueError, match="vmacro_empirical_sigma must be a finite nonnegative scalar"):
         trace_at(obs, model, config, coordinates)
 
 
-@pytest.mark.parametrize("option", [True, "doyle2014", "lubin2026"])
+@pytest.mark.parametrize("option", [True, "doyle2014", "lubin2026",
+                                      "gaoesrv_coelho_quadratic", "gaoesrv_korg_quadratic"])
 def test_empirical_vmacro_rejects_explicit_value(stellar_case, option):
     obs, model, config, coordinates = stellar_case
     with pytest.raises(ValueError, match="omit broadening.*vmacro"):
         trace_at(obs, model, dict(config, use_empirical_vmic=False, use_empirical_vmacro=option), coordinates)
 
 
-@pytest.mark.parametrize("option", [True, "valenti_fischer2005", "doyle2014", "lubin2026"])
+@pytest.mark.parametrize("option", [True, "valenti_fischer2005", "doyle2014", "lubin2026",
+                                      "gaoesrv_coelho_quadratic", "gaoesrv_korg_quadratic"])
 @pytest.mark.parametrize("missing", ["teff", "logg"])
 def test_vmacro_relations_require_their_stellar_axes(stellar_case, option, missing):
     obs, model, config, coordinates = stellar_case
@@ -335,16 +338,23 @@ def test_teff_dependent_modes_require_axes(stellar_case, option, missing, messag
 
 
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
-@pytest.mark.parametrize("option", [True, "doyle2014", "lubin2026"])
+@pytest.mark.parametrize("option,sigma", [
+    (True, None), ("doyle2014", None), ("lubin2026", None),
+    ("gaoesrv_coelho_quadratic", 0.), ("gaoesrv_korg_quadratic", 0.),
+    ("gaoesrv_coelho_quadratic", 2.), ("gaoesrv_korg_quadratic", 2.),
+])
 @pytest.mark.slow
-def test_combined_relations_joint_density_jit_and_gradients(stellar_case, dtype, x64_context, option):
+def test_combined_relations_joint_density_jit_and_gradients(stellar_case, dtype, x64_context,
+                                                           option, sigma):
     with x64_context(dtype == "float64"):
         obs, model, config, coordinates = stellar_case
-        config = derived_config(config, use_physical_logg_max=True, use_empirical_vmacro=option)
+        config = derived_config(config, use_physical_logg_max=True, use_empirical_vmacro=option,
+                                vmacro_empirical_sigma=sigma)
         config["broadening"] = {k: v for k, v in config["broadening"].items() if k != "vmacro"}
         values = {k: jnp.asarray(v, dtype=dtype) for k, v in coordinates.items()
                   if k in ("teff", "logg", "mh")}
-        values["vmacro"] = jnp.asarray(4.2, dtype=dtype)
+        if sigma != 0.:
+            values["vmacro"] = jnp.asarray(4.2, dtype=dtype)
         density = lambda p: log_density(model_single, (obs, model), config, p)[0]
         eager = density(values)
         value, gradient = jax.jit(jax.value_and_grad(density))(values)

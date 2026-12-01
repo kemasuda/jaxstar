@@ -4,6 +4,7 @@ from .libraries import (
     select_grid_paths,
     load_bosz,
     load_coelho,
+    load_korg,
     load_tlusty,
     prepare_bosz,
     prepare_coelho,
@@ -13,6 +14,7 @@ from .libraries import (
 )
 from .storage import load_spectral_grid, save_spectral_grid
 from .ip_calibration import IPCalibration, read_ip_calibration
+from .calibration import CalibrationResult, calibrate_parameters
 from .results import FitResult, load_fit_result, save_fit_result
 from .plotting import plot_mcmc_diagnostics
 from .sampling import is_log_uniform, resample_spectral_grid
@@ -34,6 +36,8 @@ from .numpyro_model import (
     empirical_vmacro_valenti_fischer2005,
     empirical_vmacro_doyle2014,
     empirical_vmacro_lubin2026,
+    empirical_vmacro_gaoesrv_coelho_quadratic,
+    empirical_vmacro_gaoesrv_korg_quadratic,
 )
 from .continuum import (
     ContinuumPrior,
@@ -57,11 +61,12 @@ from .likelihood import (
 
 __all__ = [
     "select_grid_paths",
-    "load_coelho", "load_bosz", "load_tlusty",
+    "load_coelho", "load_korg", "load_bosz", "load_tlusty",
     "prepare_coelho", "prepare_bosz", "prepare_tlusty", "prepare_korg",
     "check_spectral_inputs",
     "load_spectral_grid", "save_spectral_grid",
     "IPCalibration", "read_ip_calibration",
+    "CalibrationResult", "calibrate_parameters",
     "FitResult", "load_fit_result", "save_fit_result",
     "plot_mcmc_diagnostics",
     "is_log_uniform", "resample_spectral_grid",
@@ -74,6 +79,7 @@ __all__ = [
     "model_single", "single_star_params",
     "physical_logg_max", "empirical_vmic", "empirical_vmacro_valenti_fischer2005",
     "empirical_vmacro_doyle2014", "empirical_vmacro_lubin2026",
+    "empirical_vmacro_gaoesrv_coelho_quadratic", "empirical_vmacro_gaoesrv_korg_quadratic",
     "ContinuumPrior", "ContinuumPosterior",
     "chebyshev_basis", "continuum_design_matrix", "evaluate_continuum",
     "apply_continuum", "continuum_prior",

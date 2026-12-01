@@ -1,0 +1,218 @@
+{
+  "grid": "korg",
+  "parameter_order": [
+    "teff",
+    "logg",
+    "feh",
+    "alpha"
+  ],
+  "direction": "reference conditional on raw",
+  "physical_coefficients": {
+    "intercept": [
+      46.54811037084806,
+      0.33495705034877793,
+      0.3616877041043387,
+      -0.09109686334869563
+    ],
+    "slopes": [
+      [
+        -0.00991677864464086,
+        -4.421395803176761,
+        -114.4292586880578,
+        0.0
+      ],
+      [
+        2.3735700694604138e-05,
+        -0.12258858831754248,
+        -0.1674595249979909,
+        0.0
+      ],
+      [
+        -3.654088634123308e-05,
+        -0.0036136669970257516,
+        -0.08307087964897376,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "physical_covariance_mean": [
+    [
+      14127.244519963842,
+      14.178551254922567,
+      6.69059769415958,
+      -0.6880215682016774
+    ],
+    [
+      14.178551254922567,
+      0.01971940613632229,
+      0.007008334267830845,
+      -0.000597206938868557
+    ],
+    [
+      6.69059769415958,
+      0.007008334267830846,
+      0.003964902492753602,
+      -0.0004191413486136333
+    ],
+    [
+      -0.6880215682016773,
+      -0.000597206938868557,
+      -0.0004191413486136332,
+      0.0003859671124517471
+    ]
+  ],
+  "correlation_of_mean_covariance": [
+    [
+      0.9999999999999999,
+      0.8494859700720786,
+      0.8939637935115908,
+      -0.2946443864036673
+    ],
+    [
+      0.8494859700720787,
+      1.0,
+      0.7925955617663881,
+      -0.216472522961369
+    ],
+    [
+      0.8939637935115908,
+      0.7925955617663882,
+      1.0,
+      -0.3388200485445189
+    ],
+    [
+      -0.29464438640366725,
+      -0.21647252296136898,
+      -0.3388200485445188,
+      1.0
+    ]
+  ],
+  "sd_of_mean_covariance": [
+    118.85808563141106,
+    0.14042580295772672,
+    0.06296747170367889,
+    0.019646045720494165
+  ],
+  "raw_predictor_mean": [
+    5518.12946823408,
+    3.575791694083304,
+    -0.33579341589279893
+  ],
+  "raw_predictor_sd": [
+    808.0364113940875,
+    1.2090540776734626,
+    0.3276649623923002
+  ],
+  "response_scale": [
+    129.81581833851197,
+    0.21700430117387365,
+    0.09739229354376132,
+    0.05085509902760496
+  ],
+  "standardized_intercept_mean": [
+    0.11123947258826357,
+    0.38623321922683135,
+    1.7970959510892497,
+    -1.7913024473562948
+  ],
+  "standardized_slopes_mean": [
+    [
+      -0.06172682444376611,
+      -0.04117916208716215,
+      -0.28882811990469043
+    ],
+    [
+      0.08838216711577808,
+      -0.6830105752733467,
+      -0.2528549833523092
+    ],
+    [
+      -0.30316943562954635,
+      -0.04486103221447225,
+      -0.27948224305700237
+    ]
+  ],
+  "mean_mapping_jacobian": [
+    [
+      0.9900832213553591,
+      -4.421395803176761,
+      -114.4292586880578,
+      0.0
+    ],
+    [
+      2.3735700694604138e-05,
+      0.8774114116824575,
+      -0.1674595249979909,
+      0.0
+    ],
+    [
+      -3.654088634123308e-05,
+      -0.0036136669970257516,
+      0.9169291203510263,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "alpha": "Raw alpha + one constant offset; no alpha predictor; references: FGK + Sun (solar-relative alpha=0)",
+  "training": {
+    "hall_3responses": 29,
+    "sun_3responses": 0,
+    "sun_4responses": 1,
+    "fgk_4responses": 33,
+    "alpha_references": 34
+  },
+  "model": "9 shrunk slopes, 4 broad intercepts; full 4x4 Gaussian residual covariance",
+  "prediction": "theta_cal = theta_raw + c + B4 @ theta_raw; coefficients/covariance fixed at posterior means",
+  "release": "gaoesrv-full-spectrum-vsini-included-svi-map-2026-11-27",
+  "provenance": {
+    "repository": "https://github.com/kemasuda/gaoesrv-bench",
+    "source_revision": "4c3328a2af6eaae6414f71bded907d4a117dc92d",
+    "calibration_path": "pipeline_calibration/reference_calibration_with_alpha_kepler_vsini_included/final_svi_map/korg_calibration.json",
+    "calibration_sha256": "d92677677b89319d3c02eb5befc63ad72d8636a44400d4f9a56bc6c4bab2b1c8",
+    "predictions_path": "pipeline_calibration/reference_calibration_with_alpha_kepler_vsini_included/final_svi_map/predictions.csv",
+    "predictions_sha256": "09b4bc63ebcfe284da42cafe3013912870f6b53e4343943a797a4649c577a788",
+    "raw_estimator": "final_svi_map",
+    "training": "Hall including six previously vsini-rejected stars + FGK + Sun; KIC9965715 excluded",
+    "training_stars": 63,
+    "spocs_external_validation_stars": 81,
+    "teff_interpolation": "cubic",
+    "macro_model": "rt",
+    "input_parameter_units": [
+      "K",
+      "dex",
+      "dex",
+      "dex"
+    ],
+    "raw_training_extrema": {
+      "teff": [
+        3935.212890625,
+        6837.064453125
+      ],
+      "logg": [
+        0.5910094380378723,
+        4.817438125610352
+      ],
+      "feh": [
+        -1.6854063272476196,
+        0.237173318862915
+      ],
+      "alpha": [
+        0.0021769404411315,
+        0.342930793762207
+      ]
+    },
+    "domain_note": "Raw training extrema are descriptive, not a validated rectangular extrapolation domain.",
+    "uncertainty": "Reference errors in training likelihood; no EIV. Coefficients/covariance fixed at posterior means; no coefficient draws."
+  }
+}

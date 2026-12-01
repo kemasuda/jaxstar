@@ -644,6 +644,28 @@ class SpecFit:
         mcmc.run(rng_key)
         return mcmc
 
+    def calibrate(self, *, point=None, samples=None, rng_key=0,
+                  include_scatter=True):
+        """Apply the packaged GAOES-RV raw-to-reference atmospheric calibration.
+
+        Coelho/Korg is selected from ``self.specmodel.spectra.library``. Supply
+        physical teff/logg/feh/alpha scalars in point, or identically shaped
+        (draw,) or (chain, draw) arrays in samples. Return CalibrationResult
+        with the calibrated values, external covariance, parameter order and
+        release provenance. Extra input sites are ignored; raw inputs and the
+        spectral fit are unchanged. No model argument is needed.
+
+        A point receives only the posterior-mean mapping. Samples also receive
+        correlated Gaussian external scatter unless include_scatter=False.
+        rng_key defaults to integer seed 0; explicit integer seeds and JAX keys
+        are accepted. See calibrate_parameters for uncertainty semantics.
+        """
+        from .calibration import calibrate_parameters
+
+        return calibrate_parameters(
+            grid=self.specmodel.spectra.library, point=point, samples=samples,
+            rng_key=rng_key, include_scatter=include_scatter)
+
     def predict(self, *, point=None, samples=None, model, max_draws=50):
         """Predict at a native point or average predictions over posterior draws.
 

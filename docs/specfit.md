@@ -1118,13 +1118,89 @@ coverage. `use_empirical_vmic=None` enables BOSZ's deterministic relation;
 `"valenti_fischer2005"`) selects the Valenti & Fischer conditional prior;
 `"doyle2014"` and `"lubin2026"` also depend on logg. With
 `vmacro_empirical_sigma=None`, their widths are 1.0, 0.37 and 0.09 km/s,
-respectively. A positive scalar overrides the width. The Doyle and Lubin
-defaults adopt observed residual RMS values, not measurement-error-corrected
-intrinsic scatter. All three helpers return a zero-truncated Normal prior;
-the inputs and empirical locations are not clipped. Calibration ranges and
-sources are documented in `empirical_vmacro_valenti_fischer2005`,
-`empirical_vmacro_doyle2014` and `empirical_vmacro_lubin2026`. Fixed values for active
-empirical vmic/vmacro conflict with those options.
+respectively. A positive scalar overrides the width; zero instead records
+`vmacro` as a deterministic function of the current atmosphere, with no
+independent `vmacro` latent or prior-density term. The Doyle and Lubin defaults
+adopt observed residual RMS values, not measurement-error-corrected intrinsic
+scatter. The distribution helpers still require positive sigma and return a
+zero-truncated Normal prior. Inputs and empirical locations are not clipped.
+Calibration ranges and sources are documented in
+`empirical_vmacro_valenti_fischer2005`, `empirical_vmacro_doyle2014` and
+`empirical_vmacro_lubin2026`. Fixed values for active empirical vmic/vmacro
+conflict with those options.
+
+The full-spectrum GAOES-RV relations are selected explicitly with
+`"gaoesrv_coelho_quadratic"` or `"gaoesrv_korg_quadratic"`. Both default to
+**deterministic** macroturbulence (`vmacro_empirical_sigma=None` resolves to
+`0.0`). For `t=(Teff-5772)/1000` and `g=logg-4.44`, their relation is
+`zeta = a + b_T*t + b_T2*t**2 + b_g*g`, in km/s:
+
+| Relation | a | b_T | b_T2 | b_g |
+|---|---:|---:|---:|---:|
+| `gaoesrv_coelho_quadratic` | 3.231260037850731 | 2.878697573550979 | 0.7124567628163421 | -2.2389871085529336 |
+| `gaoesrv_korg_quadratic` | 2.6978169528493012 | 2.7269460351814048 | 1.1010976867967694 | -1.331962252278523 |
+
+These are componentwise posterior medians from
+`gaoesrv-bench/zeta_relation/kepler-fitted/coefficients.csv`, using all 19
+training stars (including the Sun) with reference vsini < 10 km/s. The
+calibration uses each grid's full-spectrum fitted Teff/logg and
+reference-vsini-constrained zeta, with radial-tangential broadening
+(`macro_model="rt"`). The regression does not include measurement errors in
+its likelihood. Its fitted scatter is not used as the default prior width.
+Coelho training atmospheres span Teff 5184–6257 K and logg 3.868–4.602;
+Korg spans 5068–6393 K and 3.860–4.564. These are sample extrema, not a
+validated rectangular extrapolation domain. Select the relation matching
+the spectral calibration; it is not inferred from the loaded grid.
+
+Coefficient and prediction file hashes, source revision, and independent
+reference predictions are stored in
+[`tests/data/gaoesrv_vmacro_quadratic.json`](../tests/data/gaoesrv_vmacro_quadratic.json).
+The source revision is `7d7d9b533393c8920f54851cf7cf776edac860cf`; the coefficient
+CSV SHA-256 is `a0d372b8bd68dc11f568d8cb0434e0dacd293e7d3551d2dd247e53b570ef6163`.
+Inference needs only the coefficients packaged in jaxstar, not that repository
+or its external spectrum-fit outputs.
+
+```python
+relation_options = dict(
+    use_empirical_vmacro="gaoesrv_coelho_quadratic",  # or "gaoesrv_korg_quadratic"
+    vmacro_empirical_sigma=0.0,
+)
+prefit_model, prefit_point = sf.run_mixture_prefit(
+    rng_key=prefit_key,
+    model_kwargs=dict(resolving_power=70000., **relation_options),
+)
+gp_model = make_model_single(
+    sf, resolving_power=70000., use_gp=True, gp_solver="vecchia1",
+    **relation_options,
+)
+# Optional scatter about the same relation, fixed throughout this fit:
+scatter_model = make_model_single(
+    sf, resolving_power=70000., use_empirical_vmacro="gaoesrv_coelho_quadratic",
+    vmacro_empirical_sigma=2.0,
+)
+# Existing free mode:
+free_model = make_model_single(
+    sf, resolving_power=70000., use_empirical_vmacro=False, vmacro_bounds=(1., 15.),
+)
+```
+
+Positive sigma means `TruncatedNormal(loc=relation(Teff, logg), scale=sigma,
+low=0)`, with no upper truncation. Sigma is the **untruncated Gaussian scale**
+in km/s, supplied as a finite, nonnegative static scalar; it is separate from
+vsini's LOO RMS or posterior uncertainty. Sigma=0 uses the relation value
+itself, not a tiny-width distribution or the mean of a truncated Normal.
+In both modes the coefficients are fixed while Teff/logg change throughout
+inference. Coefficient uncertainty and temperature-dependent scatter are not
+included, and no automatic vsini threshold changes the mode. The same
+settings work with `make_model_region_mixture` and `run_region_mixture_prefit`.
+
+For a custom model, the public helpers
+`empirical_vmacro_gaoesrv_coelho_quadratic(teff, logg, *, sigma)` and
+`empirical_vmacro_gaoesrv_korg_quadratic(teff, logg, *, sigma)` return
+zero-truncated Normal distributions and require an explicit **positive**
+sigma. Their `base_dist.loc` gives the relation value, including its JAX
+derivatives. The zero/deterministic switch belongs to `model_single` and
+`make_model_single`, not these distribution helpers.
 
 `use_physical_logg_max=True` preserves the chosen Teff bounds (the loaded grid
 range unless explicitly overridden) and fixed Teff. It checks gravity support
@@ -1773,6 +1849,106 @@ as the result metadata. For external ArviZ data without those names, the
 default is all posterior variables; specify `trace_vars` and `corner_vars` to
 exclude fixed/derived outputs. Existing coordinate labels are used unchanged.
 
+### Pipeline atmospheric calibration
+
+`SpecFit.calibrate` applies the packaged GAOES-RV raw-to-reference calibration
+after fitting. It selects Coelho or Korg from
+`sf.specmodel.spectra.library`; no grid argument, JSON path or model replay is
+required. Both resources are included in the installed package and read once.
+
+```python
+# Deterministic mean calibration of a MAP or other physical point.
+cal = sf.calibrate(point=p_fit)
+cal.point                  # dict: teff, logg, feh, alpha
+cal.external_covariance    # 4 x 4, conditional on this raw point
+cal.parameter_order        # ('teff', 'logg', 'feh', 'alpha')
+cal.version                # fixed calibration release identifier
+cal.provenance             # source revision, hashes, training information
+
+# Transform every posterior draw and add correlated external scatter.
+cal = sf.calibrate(samples=mcmc.get_samples())  # reproducible seed 0
+cal.samples
+
+# Explicit JAX keys and integer seeds are supported.
+cal = sf.calibrate(samples=mcmc.get_samples(), rng_key=42)
+mean_only = sf.calibrate(samples=mcmc.get_samples(), include_scatter=False)
+```
+
+Supply exactly one of `point` and `samples`. Inputs are physical `teff` in K
+and `logg`, `feh`, `alpha` in dex; all four must be supplied. Points use scalars;
+samples use identical `(draw,)` or `(chain, draw)` shapes, which are preserved.
+Fixed values absent from an inference dictionary must be provided explicitly,
+with matching shapes for samples. Extra nuisance/derived sites are ignored;
+returned dictionaries contain only the four calibrated atmospheric parameters.
+The input mappings, spectral fit and original posterior are unchanged. Use the
+raw parameters for spectrum prediction.
+
+The adopted release is
+`gaoesrv-full-spectrum-vsini-included-svi-map-2026-11-27`, from
+`gaoesrv-bench/pipeline_calibration/reference_calibration_with_alpha_kepler_vsini_included/final_svi_map/`.
+It uses the full-spectrum cubic-interpolation, radial-tangential-broadening
+fits, with the six previously vsini-rejected Hall stars restored. Training is
+64 Coelho / 63 Korg stars (Hall 29, Sun 1, FGK 34 / 33); the independent SPOCS
+validation contains 81 stars after excluding KIC9965715. The regression was
+trained on final SVI MAP inputs. The same fixed surface is applied draw by draw
+when samples are supplied; no new calibration is fitted to those samples.
+These are GAOES-RV pipeline-specific relations, not universal grid corrections.
+
+The mean mapping is
+
+```text
+theta_cal = theta_raw + c + B @ theta_raw
+```
+
+`c`, `B` and the full four-dimensional external covariance `Sigma_ext` are
+fixed at their calibration posterior means. Teff, logg and feh have linear
+dependence on the three raw atmospheric predictors. Alpha has a constant
+offset only. Samples additionally receive independent multivariate
+`Normal(0, Sigma_ext)` draws, one per raw draw, unless `include_scatter=False`.
+Points always receive the mean mapping without a random shift.
+
+`external_covariance` is the residual covariance conditional on raw parameters,
+not the total uncertainty of a raw point or the uncertainty of the calibration
+coefficients. With scatter enabled, the covariance of calibrated samples is
+approximately `(I+B) @ Cov(raw) @ (I+B).T + Sigma_ext`. Compute the total
+covariance from those samples; do not add `Sigma_ext` again. No fresh reference
+measurement noise or calibration-coefficient uncertainty is added.
+
+The default seed 0 makes repeated calls with identical inputs reproducible.
+For independent stars, supply distinct integer seeds or split JAX keys. Returned
+values are NumPy arrays/scalars; this is host-side postprocessing, outside JIT.
+Raw training extrema are recorded in the provenance as descriptive ranges;
+they are not a validated rectangular extrapolation domain, and outputs are not
+clipped.
+
+Common-format NPZ metadata already records the physical library. When loading
+legacy Coelho-format **Korg** files, declare that identity during setup:
+
+```python
+sf = SpecFit.from_grid(korg_grid_dir, observation,
+                       library="korg", velocity_step=1.)
+# Alternatively: load_korg(paths), then construct/resample/save as usual.
+```
+
+`load_coelho` labels its result as Coelho, so it must not be used to identify a
+Korg grid for calibration. Library identity is never guessed from a filename;
+Korg metadata survives resampling and common-format save/reload. Other
+libraries raise an error in `calibrate`.
+
+Saved parameter dictionaries can also be calibrated without an observation or
+spectral grid:
+
+```python
+from jaxstar.specfit import calibrate_parameters
+cal = calibrate_parameters(grid="korg", samples=raw_samples)  # seed 0
+```
+
+The packaged JSON files retain the original coefficients and covariance,
+source commit and hashes. Regression checks use independently exported
+predictions from the executed benchmark analysis, including the Sun, a giant,
+a hot star and a metal-poor star.
+
+
 ### Save and reload fit results
 
 Save a point estimate, an MCMC posterior, or both with the observation and final
@@ -1961,10 +2137,12 @@ continuum-corrected spectra afterward with the helpers above.
 - `use_empirical_vmic=None` enables the empirical microturbulence relation for
   BOSZ automatically. Omit `vmic` from `atmosphere` in this mode, or set the
   option to `False` to supply an explicit value/prior.
-- `use_empirical_vmacro=True` (or `"valenti_fischer2005"`), `"doyle2014"` or
-  `"lubin2026"` adds a shared empirical macroturbulence prior; omit `vmacro`
-  from `broadening`. `vmacro_empirical_sigma=None` uses the relation's default
-  width (1.0, 0.37 or 0.09 km/s); a positive scalar overrides it.
+- `use_empirical_vmacro=True` (or `"valenti_fischer2005"`), `"doyle2014"`,
+  `"lubin2026"`, `"gaoesrv_coelho_quadratic"` or `"gaoesrv_korg_quadratic"`
+  selects shared empirical macroturbulence; omit `vmacro` from `broadening`.
+  `vmacro_empirical_sigma=None` uses the relation's default width (1.0, 0.37,
+  0.09, 0 or 0 km/s). A positive static scalar sets a zero-truncated Normal
+  prior; zero makes vmacro deterministic at the current atmosphere.
 - `use_physical_logg_max=True` applies a Teff-dependent gravity ceiling. For a
   scalar Uniform logg prior, it replaces the supplied upper bound and retains
   the lower bound. The relation is not clipped to the grid; choose compatible

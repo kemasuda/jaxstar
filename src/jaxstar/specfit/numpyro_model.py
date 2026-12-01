@@ -141,6 +141,55 @@ def empirical_vmacro_lubin2026(teff, logg, *, sigma=0.09):
     return dist.TruncatedNormal(loc=5.32 - 2.30 * ratio, scale=sigma, low=0.)
 
 
+def empirical_vmacro_gaoesrv_coelho_quadratic(teff, logg, *, sigma):
+    """Return a positive-normal prior around the GAOES-RV/Coelho relation.
+
+    Teff is in kelvin, logg in log10 cgs, and vmacro in km/s. With
+    t=(Teff-5772)/1000 and g=logg-4.44, the location is
+    3.231260037850731 + 2.878697573550979*t + 0.7124567628163421*t**2
+    - 2.2389871085529336*g.
+
+    Coefficients are componentwise posterior medians from the full-spectrum
+    ``gaoesrv-bench/zeta_relation/kepler-fitted/coefficients.csv`` calibration:
+    19 stars including the Sun, selected by reference vsini < 10 km/s, using
+    Coelho-fitted Teff/logg and reference-vsini-constrained zeta. See
+    docs/specfit.md and tests/data/gaoesrv_vmacro_quadratic.json for provenance.
+
+    This helper always returns a TruncatedNormal with low=0. Supply a positive
+    sigma (the Gaussian scale before truncation); no intrinsic scatter or
+    vsini error is implied. Inputs and sigma broadcast under JAX. No clipping
+    is applied. The coefficients remain fixed and the atmosphere may vary.
+    For deterministic use, select this relation in make_model_single with
+    vmacro_empirical_sigma=0 (also its default there), not sigma=0 here.
+    """
+    t = (jnp.asarray(teff) - 5772.) / 1000.
+    g = jnp.asarray(logg) - 4.44
+    location = (3.231260037850731 + 2.878697573550979*t
+                + 0.7124567628163421*t*t - 2.2389871085529336*g)
+    return dist.TruncatedNormal(loc=location, scale=jnp.asarray(sigma), low=0.)
+
+
+def empirical_vmacro_gaoesrv_korg_quadratic(teff, logg, *, sigma):
+    """Return a positive-normal prior around the GAOES-RV/Korg relation.
+
+    Same units, 19-star full-spectrum calibration, and sigma convention as
+    empirical_vmacro_gaoesrv_coelho_quadratic, using Korg-fitted Teff/logg and
+    zeta. With t=(Teff-5772)/1000 and g=logg-4.44, the location is
+    2.6978169528493012 + 2.7269460351814048*t + 1.1010976867967694*t**2
+    - 1.331962252278523*g (componentwise posterior medians).
+
+    Supply positive sigma for this distribution helper. In make_model_single,
+    this relation instead defaults to deterministic vmacro (sigma=0); a positive
+    vmacro_empirical_sigma selects scatter. No clipping or coefficient
+    uncertainty propagation is applied. See docs/specfit.md for provenance.
+    """
+    t = (jnp.asarray(teff) - 5772.) / 1000.
+    g = jnp.asarray(logg) - 4.44
+    location = (2.6978169528493012 + 2.7269460351814048*t
+                + 1.1010976867967694*t*t - 1.331962252278523*g)
+    return dist.TruncatedNormal(loc=location, scale=jnp.asarray(sigma), low=0.)
+
+
 def _resolve_empirical_vmacro(option, sigma):
     """Resolve the static selector and its optional scalar prior width."""
     if option is False:
@@ -153,17 +202,21 @@ def _resolve_empirical_vmacro(option, sigma):
         "valenti_fischer2005": (empirical_vmacro_valenti_fischer2005, ("teff",), 1.0),
         "doyle2014": (empirical_vmacro_doyle2014, ("teff", "logg"), 0.37),
         "lubin2026": (empirical_vmacro_lubin2026, ("teff", "logg"), 0.09),
+        "gaoesrv_coelho_quadratic": (
+            empirical_vmacro_gaoesrv_coelho_quadratic, ("teff", "logg"), 0.),
+        "gaoesrv_korg_quadratic": (
+            empirical_vmacro_gaoesrv_korg_quadratic, ("teff", "logg"), 0.),
     }
     if option not in relations:
         raise ValueError(f"use_empirical_vmacro must be False, True or one of {tuple(relations)}")
     helper, dependencies, default_sigma = relations[option]
     sigma = default_sigma if sigma is None else sigma
-    value = jnp.asarray(sigma)
-    if value.ndim != 0 or value.dtype.kind not in "fiu":
-        raise ValueError("vmacro_empirical_sigma must be a finite positive scalar")
-    _require(jnp.isfinite(value) & (value > 0),
-             "vmacro_empirical_sigma must be a finite positive scalar")
-    return helper, dependencies, sigma
+    # Sigma is a static model setting: zero changes the set of latent sites.
+    value = np.asarray(sigma)
+    if (value.ndim != 0 or value.dtype.kind not in "fiu"
+            or not np.isfinite(value) or value < 0):
+        raise ValueError("vmacro_empirical_sigma must be a finite nonnegative scalar")
+    return helper, dependencies, float(value)
 
 
 def single_star_params(atmosphere, *, vsini, vmacro, q1, q2, rv, resolving_power=None,
@@ -346,12 +399,17 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
     a compatible Teff interval; direct callers choose compatible bounds.
 
     use_empirical_vmacro=True (or "valenti_fischer2005") selects the legacy
-    Teff-only prior; "doyle2014" and "lubin2026" also depend on logg. All
-    return one shared vmacro sample with a zero-truncated Normal prior.
-    vmacro_empirical_sigma=None uses widths of 1.0, 0.37 and 0.09 km/s,
-    respectively; a positive scalar overrides the width. The latter two
-    defaults are observed residual RMS values, not inferred intrinsic scatter.
-    See the helpers for calibration ranges; inputs/locations are not clipped.
+    Teff-only prior; "doyle2014", "lubin2026", "gaoesrv_coelho_quadratic"
+    and "gaoesrv_korg_quadratic" also depend on logg. A positive static scalar
+    vmacro_empirical_sigma gives one shared vmacro sample with a zero-truncated
+    Normal prior; zero gives a deterministic relation value with no vmacro
+    latent. None uses widths of 1.0, 0.37, 0.09, 0 and 0 km/s, respectively.
+    The Doyle/Lubin defaults are observed residual RMS, not intrinsic scatter.
+    The GAOES-RV coefficients are fixed full-spectrum posterior medians;
+    the relation is evaluated at the current atmosphere in every mode.
+    Sigma is constant throughout the fit, in km/s before truncation, and is
+    separate from vsini uncertainty. See the helpers for provenance and
+    calibration ranges; inputs/locations are not clipped.
 
     With likelihood="gaussian" (default), continuum coefficients are analytically
     marginalized under Gaussian priors. With likelihood="gaussian_mixture", the
@@ -500,11 +558,17 @@ def model_single(observation, specmodel, *, resolving_power=None, dilution=None,
     vsini = _draw("vsini", broadening["vsini"], regions=n_regions)
     if use_empirical_vmacro:
         inputs = {name: coordinates[name] for name in vmacro_dependencies}
-        vmacro = numpyro.sample("vmacro", vmacro_helper(
-            **inputs, sigma=vmacro_empirical_sigma), infer={"prior": {
-                "depends_on": vmacro_dependencies,
-                "expression": (f"{vmacro_helper.__name__}({', '.join(vmacro_dependencies)}, "
-                               f"sigma={vmacro_empirical_sigma})")}})
+        if vmacro_empirical_sigma == 0.:
+            # Extract the untruncated location at a valid scale. Never construct
+            # a singular Normal(scale=0), nor use the truncated distribution's mean.
+            location = vmacro_helper(**inputs, sigma=1.).base_dist.loc
+            vmacro = numpyro.deterministic("vmacro", location)
+        else:
+            vmacro = numpyro.sample("vmacro", vmacro_helper(
+                **inputs, sigma=vmacro_empirical_sigma), infer={"prior": {
+                    "depends_on": vmacro_dependencies,
+                    "expression": (f"{vmacro_helper.__name__}({', '.join(vmacro_dependencies)}, "
+                                   f"sigma={vmacro_empirical_sigma})")}})
     else:
         vmacro = _draw("vmacro", broadening["vmacro"], regions=n_regions)
     q1 = _draw("q1", broadening["q1"], regions=n_regions)
@@ -680,8 +744,11 @@ def make_model_single(sf, *, resolving_power=None, dilution=None, depth_scale=No
     ceiling replaces a Uniform logg upper bound, retaining its lower bound.
     Other empirical relations retain their unclipped behavior.
     use_empirical_vmacro accepts False, True/"valenti_fischer2005",
-    "doyle2014" or "lubin2026" as in model_single. With
-    vmacro_empirical_sigma=None, the selected relation supplies its default.
+    "doyle2014", "lubin2026", "gaoesrv_coelho_quadratic" or
+    "gaoesrv_korg_quadratic" as in model_single. A static scalar sigma=0 makes
+    vmacro deterministic; positive sigma selects a zero-truncated Normal.
+    With vmacro_empirical_sigma=None, the selected relation supplies its default
+    (zero for GAOES-RV; existing literature widths otherwise).
 
     Returns ConfiguredModel: call it as an ordinary NumPyro model, inspect
     model.settings/check_prior(), and pass model=model to SpecFit methods.
@@ -710,7 +777,7 @@ def make_model_single(sf, *, resolving_power=None, dilution=None, depth_scale=No
     _validate_gp_solver(gp_solver)
     if not isinstance(use_physical_logg_max, bool):
         raise TypeError("use_physical_logg_max must be a bool")
-    _, _, vmacro_empirical_sigma = _resolve_empirical_vmacro(
+    vmacro_helper, vmacro_dependencies, vmacro_empirical_sigma = _resolve_empirical_vmacro(
         use_empirical_vmacro, vmacro_empirical_sigma)
     if use_empirical_vmic is not None and not isinstance(use_empirical_vmic, bool):
         raise TypeError("use_empirical_vmic must be None or a bool")
@@ -854,6 +921,11 @@ def make_model_single(sf, *, resolving_power=None, dilution=None, depth_scale=No
     if empirical_vmic_active:
         annotations["vmic"] = dict(depends_on=("teff", "logg", "mh"),
                                    expression="empirical_vmic(teff, logg, mh)")
+    if use_empirical_vmacro and vmacro_empirical_sigma == 0.:
+        relation_name = vmacro_helper.__name__.removeprefix("empirical_vmacro_")
+        annotations["vmacro"] = dict(
+            depends_on=vmacro_dependencies,
+            expression=f"{relation_name}({', '.join(vmacro_dependencies)}) (deterministic)")
     model = ConfiguredModel(model_single, settings=settings, reconstruct_fn=reconstruct_single,
                             observation=sf.observation, specmodel=sf.specmodel,
                             site_annotations=annotations)
