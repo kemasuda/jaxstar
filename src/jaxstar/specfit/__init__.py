@@ -36,6 +36,8 @@ from .numpyro_model import (
     empirical_vmacro_valenti_fischer2005,
     empirical_vmacro_doyle2014,
     empirical_vmacro_lubin2026,
+    empirical_vmacro_gaoesrv_coelho_quadratic,
+    empirical_vmacro_gaoesrv_korg_quadratic,
 )
 from .continuum import (
     ContinuumPrior,
@@ -77,6 +79,7 @@ __all__ = [
     "model_single", "single_star_params",
     "physical_logg_max", "empirical_vmic", "empirical_vmacro_valenti_fischer2005",
     "empirical_vmacro_doyle2014", "empirical_vmacro_lubin2026",
+    "empirical_vmacro_gaoesrv_coelho_quadratic", "empirical_vmacro_gaoesrv_korg_quadratic",
     "ContinuumPrior", "ContinuumPosterior",
     "chebyshev_basis", "continuum_design_matrix", "evaluate_continuum",
     "apply_continuum", "continuum_prior",

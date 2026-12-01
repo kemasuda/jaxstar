@@ -324,7 +324,7 @@ def test_explicit_defaults_need_no_ccf_and_resolution_can_be_sampled():
     ({"gp_solver": "unknown"}, "gp_solver"),
     ({"use_empirical_vmic": True}, "empirical vmic requires"),
     ({"use_empirical_vmacro": True, "fixed": {"vmacro": 3.}}, "omit fixed vmacro"),
-    ({"use_empirical_vmacro": True, "vmacro_empirical_sigma": 0.}, "sigma"),
+    ({"use_empirical_vmacro": True, "vmacro_empirical_sigma": -1.}, "sigma"),
     ({"use_empirical_vmacro": "doyle2014", "fixed": {"vmacro": 3.}}, "omit fixed vmacro"),
     ({"use_empirical_vmacro": "lubin2026", "fixed": {"vmacro": 3.}}, "omit fixed vmacro"),
     ({"use_empirical_vmacro": "unknown"}, "use_empirical_vmacro"),
